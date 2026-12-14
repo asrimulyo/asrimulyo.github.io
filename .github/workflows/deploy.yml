@@ -1,0 +1,52 @@
+name: Terbitkan Jimpitan Digital
+
+# Mengambil tampilan terbaru dari Apps Script lalu menerbitkannya ke https://asrimulyo.github.io
+# Jalankan ulang dari tab Actions → "Terbitkan Jimpitan Digital" → Run workflow setiap kali tampilan diperbarui.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  API_URL: https://script.google.com/macros/s/AKfycbwHGBnrZMRg9P3PLO6OegMGqF4z0xW0LVh4WfVu227ZwIOgb-m8ZsWd1dl5qwWh9s44TQ/exec
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Ambil tampilan dari Apps Script
+        run: |
+          mkdir -p site
+          curl -sSL --fail -H 'Content-Type: text/plain;charset=utf-8' \
+            --data "{\"fn\":\"apiFrontendHtml\",\"args\":[\"$API_URL\"]}" "$API_URL" -o resp.json
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open('resp.json', encoding='utf-8'))
+          if not r.get('ok'):
+              sys.exit('Gagal: %s' % r)
+          html = r['data']
+          if 'window.JD_API_URL' not in html:
+              sys.exit('HTML tidak lengkap')
+          open('site/index.html', 'w', encoding='utf-8', newline='').write(html)
+          print('index.html', len(html), 'karakter')
+          PY
+          sha256sum site/index.html
+          touch site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
